@@ -1,0 +1,45 @@
+name: Build Harmonia Music APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack the project zip
+        run: |
+          set -e
+          zip_file="$(ls ./*.zip | head -1)"
+          echo "Using $zip_file"
+          unzip -q "$zip_file" -d src
+          gradlew_path="$(find src -maxdepth 3 -name gradlew | head -1)"
+          test -n "$gradlew_path" || { echo "gradlew not found in zip"; exit 1; }
+          echo "PROJ=$(dirname "$gradlew_path")" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Build debug APK
+        run: |
+          cd "$PROJ"
+          chmod +x gradlew
+          ./gradlew :androidApp:assembleDebug --no-daemon --max-workers="$(nproc)" \
+            "-Dorg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+          find androidApp/build/outputs/apk -name '*.apk' -exec ls -lh {} \;
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Harmonia-Music-debug-apk
+          path: ${{ env.PROJ }}/androidApp/build/outputs/apk/**/*.apk
+          if-no-files-found: error
